@@ -21,8 +21,20 @@ struct ProbeEvt {
   uint8_t ch;
 };
 
+// Quadro de deauth/disassoc capturado (detecção de ataque — IDS passivo).
+struct AttackEvt {
+  uint8_t src[6];
+  uint8_t dst[6];
+  uint8_t bssid[6];
+  uint16_t reason;
+  int8_t rssi;
+  uint8_t ch;
+  bool disassoc;
+};
+
 static QueueHandle_t probeQueue;
-static volatile uint32_t cntMgmt, cntData, cntBeacon, cntProbe;
+static QueueHandle_t attackQueue;
+static volatile uint32_t cntMgmt, cntData, cntBeacon, cntProbe, cntDeauth;
 static uint32_t cntUnique;
 static uint8_t fixedCh, curCh;
 static uint32_t sniffEndAt, lastHopAt, lastStatsAt;
@@ -84,6 +96,21 @@ static void onPacket(void* buf, wifi_promiscuous_pkt_type_t type) {
     cntBeacon++;
     return;
   }
+  // 12 = deauth, 10 = disassociation. Ninguém legítimo manda isso em rajada:
+  // é o ataque de deauth clássico. Só detectamos e avisamos (não transmitimos).
+  if ((subtype == 12 || subtype == 10) && len >= 24) {
+    cntDeauth++;
+    AttackEvt a = {};
+    memcpy(a.dst, f + 4, 6);
+    memcpy(a.src, f + 10, 6);
+    memcpy(a.bssid, f + 16, 6);
+    if (len >= 26) a.reason = f[24] | (f[25] << 8);
+    a.rssi = pkt->rx_ctrl.rssi;
+    a.ch = pkt->rx_ctrl.channel;
+    a.disassoc = (subtype == 10);
+    xQueueSend(attackQueue, &a, 0);
+    return;
+  }
   if (subtype != 4 || len < 26) return;  // 4 = probe request
   cntProbe++;
 
@@ -114,6 +141,7 @@ static void emitStats() {
   d["beacons"] = cntBeacon;
   d["probes"] = cntProbe;
   d["unique"] = cntUnique;
+  d["deauth"] = cntDeauth;
   proto::event("wifi_stats", d.as<JsonVariantConst>());
 }
 
@@ -126,12 +154,14 @@ static void finishSniff(bool stopped) {
   d["beacons"] = cntBeacon;
   d["probes"] = cntProbe;
   d["unique"] = cntUnique;
+  d["deauth"] = cntDeauth;
   d["stopped"] = stopped;
   proto::done("wifi_sniff", activeId, d.as<JsonVariantConst>());
 }
 
 void begin() {
   probeQueue = xQueueCreate(32, sizeof(ProbeEvt));
+  attackQueue = xQueueCreate(16, sizeof(AttackEvt));
   WiFi.mode(WIFI_STA);
   WiFi.disconnect();
 }
@@ -165,10 +195,11 @@ void cmdSniff(int32_t id, JsonObjectConst args) {
   if (ch < 0 || ch > GL_SNIFF_MAX_CH) return proto::error(id, "bad_channel");
   secs = constrain(secs, 1, 600);
 
-  cntMgmt = cntData = cntBeacon = cntProbe = 0;
+  cntMgmt = cntData = cntBeacon = cntProbe = cntDeauth = 0;
   cntUnique = 0;
   seenCount = seenNext = 0;
   xQueueReset(probeQueue);
+  xQueueReset(attackQueue);
 
   wifi_promiscuous_filter_t filter = {.filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA};
   esp_wifi_set_promiscuous_filter(&filter);
@@ -224,6 +255,23 @@ static void loopSniff() {
     d["rssi"] = e.rssi;
     d["ch"] = e.ch;
     proto::event("wifi_probe", d.as<JsonVariantConst>());
+  }
+
+  AttackEvt a;
+  for (int i = 0; i < 4 && xQueueReceive(attackQueue, &a, 0) == pdTRUE; i++) {
+    char src[18], dst[18], bssid[18];
+    macToStr(a.src, src);
+    macToStr(a.dst, dst);
+    macToStr(a.bssid, bssid);
+    JsonDocument d;
+    d["kind"] = a.disassoc ? "disassoc" : "deauth";
+    d["src"] = src;
+    d["dst"] = dst;
+    d["bssid"] = bssid;
+    d["reason"] = a.reason;
+    d["rssi"] = a.rssi;
+    d["ch"] = a.ch;
+    proto::event("wifi_attack", d.as<JsonVariantConst>());
   }
 
   uint32_t now = millis();

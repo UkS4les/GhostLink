@@ -1,5 +1,6 @@
 package dev.ghostlink.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,12 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,14 +41,12 @@ fun WifiScreen(vm: MainViewModel) {
     var view by rememberSaveable { mutableIntStateOf(0) }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SingleChoiceSegmentedButtonRow(Modifier.padding(top = 12.dp).fillMaxWidth()) {
-            listOf("Redes", "Sniffer", "LAN", "Pacotes", "Vigia").forEachIndexed { i, label ->
-                SegmentedButton(
-                    selected = view == i,
-                    onClick = { view = i },
-                    shape = SegmentedButtonDefaults.itemShape(i, 5),
-                    icon = {},
-                ) { Text(label, maxLines = 1, style = MaterialTheme.typography.labelMedium) }
+        Row(
+            Modifier.padding(top = 12.dp).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf("Redes", "Sniffer", "LAN", "Pacotes", "Vigia", "Wardriving").forEachIndexed { i, label ->
+                FilterChip(selected = view == i, onClick = { view = i }, label = { Text(label) })
             }
         }
 
@@ -60,7 +58,8 @@ fun WifiScreen(vm: MainViewModel) {
                 view = 3
             }
             3 -> PacketView(vm)
-            else -> WatchView(vm)
+            4 -> WatchView(vm)
+            else -> WardrivingView(vm)
         }
     }
 }
@@ -69,16 +68,11 @@ fun WifiScreen(vm: MainViewModel) {
 
 @Composable
 private fun NetworksView(vm: MainViewModel) {
-    var src by rememberSaveable { mutableIntStateOf(0) } // 0 = celular, 1 = ESP32
+    var src by rememberSaveable { mutableIntStateOf(0) } // 0 = celular, 1 = módulo
 
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        listOf("Celular", "Módulo").forEachIndexed { i, label ->
-            SegmentedButton(
-                selected = src == i,
-                onClick = { src = i },
-                shape = SegmentedButtonDefaults.itemShape(i, 2),
-            ) { Text(label) }
-        }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        FilterChip(src == 0, { src = 0 }, label = { Text("Celular") })
+        FilterChip(src == 1, { src = 1 }, label = { Text("Módulo") })
     }
 
     if (src == 0) {
@@ -212,8 +206,35 @@ private fun SnifferSection(vm: MainViewModel) {
     vm.wifiStats?.let { s ->
         Mono("canal ${s.int("ch")} · beacons ${s.int("beacons")} · probes ${s.int("probes")} · únicos ${s.int("unique")}")
     }
+    val deauths = vm.wifiAttacks
+    if (deauths.isNotEmpty()) {
+        SectionCard(container = MaterialTheme.colorScheme.errorContainer) {
+            Text(
+                "⚠ ${deauths.size} quadro(s) de deauth/disassoc detectados. Uma rajada assim é um " +
+                    "ataque de deauth (alguém derrubando clientes da rede). O módulo só detecta — não transmite.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
     LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (deauths.isNotEmpty()) {
+            item { Label("ATAQUES · ${deauths.size}") }
+            items(deauths.take(50)) { a -> AttackRow(a) }
+            item { Label("PROBE REQUESTS") }
+        }
         items(vm.wifiProbes) { p -> ProbeRow(p) }
+    }
+}
+
+@Composable
+private fun AttackRow(a: dev.ghostlink.module.WifiAttack) {
+    SectionCard(container = MaterialTheme.colorScheme.errorContainer) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("${a.kindLabel}${if (a.broadcast) " (broadcast)" else ""}", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+            SignalText(a.rssi)
+        }
+        Mono("rede ${a.bssid} · canal ${a.ch} · motivo ${a.reason}")
+        Mono("de ${a.src} → ${a.dst}")
     }
 }
 

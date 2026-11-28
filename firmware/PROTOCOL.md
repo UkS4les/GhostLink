@@ -40,7 +40,7 @@ com os mesmos dados de `info`.
 | `help` | — | lista de comandos |
 | `stop` | — | para todos os fluxos (cada um emite seu `done` com `stopped: true`) |
 | `wifi_scan` | `hidden` (bool, padrão true) | eventos `wifi_ap`: `{ssid, bssid, rssi, ch, enc}` → `done {count}` |
-| `wifi_sniff` | `ch` (0 = varrer 1–13, padrão 0), `secs` (1–600, padrão 30) | eventos `wifi_probe`: `{mac, rand, ssid, rssi, ch}`; `wifi_stats` a cada 2 s: `{ch, mgmt, data, beacons, probes, unique}` → `done` |
+| `wifi_sniff` | `ch` (0 = varrer 1–13, padrão 0), `secs` (1–600, padrão 30) | eventos `wifi_probe`: `{mac, rand, ssid, rssi, ch}`; `wifi_attack`: `{kind, src, dst, bssid, reason, rssi, ch}`; `wifi_stats` a cada 2 s: `{ch, mgmt, data, beacons, probes, unique, deauth}` → `done` |
 | `ble_scan` (só ESP32) | `secs` (1–120, padrão 10), `active` (bool, padrão true) | eventos `ble_dev`: `{addr, random, rssi, name?, tx?, mfr?, mfr_data?, svc?, tag?}` → `done {count}` |
 | `ir_listen` | `secs` (1–300, padrão 20) | eventos `ir_rx`: `{proto, bits, repeat, value \| state, khz, raw[]}` → `done {count}` |
 | `ir_send` | `proto` + `value` (hex) [+ `bits`, `repeat`] **ou** `proto` + `state` (hex, ar-condicionado) **ou** `raw[]` + `khz` | `ok` |
@@ -48,7 +48,10 @@ com os mesmos dados de `info`.
 ### Detalhes
 
 - `wifi_probe.rand = true`: MAC aleatório (celulares modernos fazem isso para privacidade).
-- `ble_dev.tag`: `apple_findmy` (AirTag/rede Buscar), `apple`, `samsung_smarttag`, `tile`.
+- `wifi_attack.kind`: `deauth` ou `disassoc`. São quadros de gerência que derrubam clientes da
+  rede; uma rajada deles é o ataque de deauth. O firmware **só detecta e avisa** — nunca transmite.
+  `reason` é o código de motivo 802.11. `src`/`dst`/`bssid` são os MACs do quadro.
+- `ble_dev.tag`: `apple_findmy` (AirTag/rede Buscar), `apple`, `samsung_smarttag`, `tile`, `flipper`.
 - `ir_rx.raw`: durações em microssegundos alternando ligado/desligado, começando por ligado — o
   mesmo formato do `ConsumerIrManager.transmit(freq, pattern)` do Android. Para reproduzir no
   Poco: `transmit(khz * 1000, raw)`.

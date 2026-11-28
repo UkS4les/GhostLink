@@ -18,6 +18,7 @@ import dev.ghostlink.module.IrCode
 import dev.ghostlink.module.ModuleClient
 import dev.ghostlink.module.UsbLink
 import dev.ghostlink.module.WifiAp
+import dev.ghostlink.module.WifiAttack
 import dev.ghostlink.module.WifiProbe
 import dev.ghostlink.module.bool
 import dev.ghostlink.module.obj
@@ -37,6 +38,10 @@ import dev.ghostlink.phone.NetWatchService
 import dev.ghostlink.phone.PacketReport
 import dev.ghostlink.phone.PacketTools
 import dev.ghostlink.phone.PortBanner
+import dev.ghostlink.phone.TrackerLog
+import dev.ghostlink.phone.TrackerSighting
+import dev.ghostlink.phone.Wardriving
+import dev.ghostlink.phone.WarSpot
 import dev.ghostlink.phone.NfcTagInfo
 import dev.ghostlink.phone.NfcTools
 import dev.ghostlink.phone.PhoneAp
@@ -66,6 +71,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val gattInspector = GattInspector(app)
     private val netScanner = NetScanner(app)
     private val packetTools = PacketTools(app)
+    private val wardriving = Wardriving(app)
+    private val trackerLog = TrackerLog(app)
 
     // ---- módulo ----
     var status by mutableStateOf(ConnStatus.Disconnected)
@@ -79,9 +86,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---- Wi-Fi ----
     val wifiAps = mutableStateListOf<WifiAp>()
     val wifiProbes = mutableStateListOf<WifiProbe>()
+    val wifiAttacks = mutableStateListOf<WifiAttack>()
     var wifiStats by mutableStateOf<JsonObject?>(null)
         private set
     var wifiBusy by mutableStateOf<String?>(null) // "wifi_scan" | "wifi_sniff"
+        private set
+
+    // ---- Wardriving (celular) ----
+    val warSpots = mutableStateListOf<WarSpot>()
+    var warRunning by mutableStateOf(false)
+        private set
+    var warStatus by mutableStateOf<String?>(null)
+        private set
+    private var warJob: kotlinx.coroutines.Job? = null
+
+    // ---- Rastreadores (histórico/alarme) ----
+    val trackerSightings = mutableStateListOf<TrackerSighting>()
+    var blePairingSpam by mutableStateOf(0) // nº de anúncios de spam de pareamento na última varredura
         private set
 
     // ---- BLE ----
@@ -153,6 +174,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         irSaved.addAll(irStore.load())
+        trackerSightings.addAll(trackerLog.all())
         NetWatch.init(app)
         viewModelScope.launch { client.events.collect(::onEvent) }
         viewModelScope.launch {
@@ -268,6 +290,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 if (wifiProbes.size > 500) wifiProbes.removeAt(wifiProbes.lastIndex)
             }
             "wifi_stats" -> wifiStats = data
+            "wifi_attack" -> {
+                wifiAttacks.add(0, WifiAttack.from(data))
+                if (wifiAttacks.size > 200) wifiAttacks.removeAt(wifiAttacks.lastIndex)
+            }
             "ble_dev" -> BleDevice.from(data).let { dev ->
                 val old = bleDevices[dev.addr]
                 bleDevices[dev.addr] = dev.copy(
@@ -297,6 +323,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun wifiSniff(channel: Int, secs: Int) {
         wifiProbes.clear()
+        wifiAttacks.clear()
         wifiStats = null
         wifiBusy = "wifi_sniff"
         startFlow("wifi_sniff", buildJsonObject { put("ch", channel); put("secs", secs) }) { wifiBusy = null }
@@ -507,8 +534,96 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             message = e.message ?: "Falha no scan BLE"
         } finally {
             phoneBleScanning = false
+            analyzeBleScan()
         }
     }
+
+    /** Após a varredura: atualiza o histórico de rastreadores e conta spam de pareamento. */
+    private fun analyzeBleScan() {
+        val devices = phoneBleDevices.values.toList()
+        blePairingSpam = devices.count { it.pairing }
+        val nowFollowing = trackerLog.record(devices.filter { it.isTracker })
+        trackerSightings.clear()
+        trackerSightings.addAll(trackerLog.all())
+        if (nowFollowing.isNotEmpty()) {
+            val n = nowFollowing.first()
+            message = "⚠ ${n.label} parece estar te seguindo (${n.scans} varreduras)"
+        } else if (blePairingSpam >= 4) {
+            message = "⚠ $blePairingSpam anúncios de pareamento — possível spam BLE por perto"
+        }
+    }
+
+    fun forgetTracker(addr: String) {
+        trackerLog.forget(addr)
+        trackerSightings.clear()
+        trackerSightings.addAll(trackerLog.all())
+    }
+
+    fun clearTrackers() {
+        trackerLog.clear()
+        trackerSightings.clear()
+    }
+
+    fun isFollowing(s: TrackerSighting): Boolean = trackerLog.isFollowing(s)
+
+    // ============ Wardriving ============
+
+    fun warToggle(onNeedPerms: () -> Unit) {
+        if (warRunning) warStop() else warStart(onNeedPerms)
+    }
+
+    private fun warStart(onNeedPerms: () -> Unit) {
+        if (!phoneWifi.isEnabled()) {
+            message = "Ligue o Wi-Fi para o wardriving"
+            return
+        }
+        if (!wardriving.gpsEnabled()) {
+            message = "Ligue o GPS (localização) para o wardriving"
+            onNeedPerms()
+            return
+        }
+        wardriving.start()
+        warRunning = true
+        warStatus = "procurando posição do GPS…"
+        warJob = viewModelScope.launch {
+            while (warRunning) {
+                try {
+                    val aps = phoneWifi.scan()
+                    val added = wardriving.record(aps)
+                    warSpots.clear()
+                    warSpots.addAll(wardriving.spots().sortedByDescending { it.lastSeen })
+                    val loc = wardriving.location()
+                    warStatus = if (loc == null) "procurando posição do GPS…"
+                    else "%d redes · %.5f, %.5f%s".format(
+                        warSpots.size, loc.latitude, loc.longitude,
+                        if (added > 0) " · +$added" else "",
+                    )
+                } catch (e: SecurityException) {
+                    message = "Falta permissão de localização"
+                    warStop()
+                    return@launch
+                } catch (e: Exception) {
+                    warStatus = e.message
+                }
+                delay(4000)
+            }
+        }
+    }
+
+    fun warStop() {
+        warRunning = false
+        warJob?.cancel()
+        wardriving.stop()
+        warStatus = if (warSpots.isEmpty()) null else "${warSpots.size} redes mapeadas"
+    }
+
+    fun warClear() {
+        wardriving.clear()
+        warSpots.clear()
+        warStatus = null
+    }
+
+    fun warCsv(): String = wardriving.toWigleCsv()
 
     fun inspectGatt(address: String, name: String?) {
         gattTarget = name ?: address

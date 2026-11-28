@@ -40,7 +40,10 @@ data class BleDevice(
     val mfr: Int?,
     val tag: String?,
     val seenCount: Int = 1,
+    /** Anúncio típico de spam de pareamento (Apple/FastPair/SwiftPair). */
+    val pairing: Boolean = false,
 ) {
+    /** Rastreadores de localização (contam para o alarme de "te seguindo"). */
     val trackerLabel: String?
         get() = when (tag) {
             "apple_findmy" -> "AirTag / rede Buscar da Apple"
@@ -48,6 +51,16 @@ data class BleDevice(
             "tile" -> "Tile"
             else -> null
         }
+
+    /** Rótulo de qualquer aparelho reconhecido (inclui Flipper, que não é rastreador). */
+    val tagLabel: String?
+        get() = trackerLabel ?: when (tag) {
+            "flipper" -> "Flipper Zero"
+            "apple" -> "Apple (continuity)"
+            else -> null
+        }
+
+    val isTracker: Boolean get() = trackerLabel != null
 
     companion object {
         fun from(d: JsonObject) = BleDevice(
@@ -57,6 +70,33 @@ data class BleDevice(
             name = d.str("name"),
             mfr = d.int("mfr"),
             tag = d.str("tag"),
+        )
+    }
+}
+
+/** Quadro de deauth/disassoc detectado pelo sniffer (IDS passivo). */
+data class WifiAttack(
+    val kind: String,
+    val src: String,
+    val dst: String,
+    val bssid: String,
+    val reason: Int,
+    val rssi: Int,
+    val ch: Int,
+    val time: Long = System.currentTimeMillis(),
+) {
+    val kindLabel: String get() = if (kind == "disassoc") "Disassoc" else "Deauth"
+    val broadcast: Boolean get() = dst.startsWith("ff:ff:ff")
+
+    companion object {
+        fun from(d: JsonObject) = WifiAttack(
+            kind = d.str("kind") ?: "deauth",
+            src = d.str("src").orEmpty(),
+            dst = d.str("dst").orEmpty(),
+            bssid = d.str("bssid").orEmpty(),
+            reason = d.int("reason") ?: 0,
+            rssi = d.int("rssi") ?: 0,
+            ch = d.int("ch") ?: 0,
         )
     }
 }

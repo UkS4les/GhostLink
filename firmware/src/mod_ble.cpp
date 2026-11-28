@@ -43,8 +43,10 @@ static volatile bool scanning, scanEnded;
 static int32_t scanId;
 static uint32_t scanCount;
 
-// Identifica rastreadores conhecidos pelo anúncio BLE.
+// Identifica rastreadores e aparelhos conhecidos pelo anúncio BLE.
 static const char* classify(NimBLEAdvertisedDevice* d, const std::string& mfr) {
+  // Flipper Zero: anuncia o nome "Flipper <nome>".
+  if (d->haveName() && strncmp(d->getName().c_str(), "Flipper", 7) == 0) return "flipper";
   if (mfr.size() >= 3 && (uint8_t)mfr[0] == 0x4C && (uint8_t)mfr[1] == 0x00) {
     return (uint8_t)mfr[2] == 0x12 ? "apple_findmy" : "apple";
   }

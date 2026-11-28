@@ -23,12 +23,27 @@ struct ProbeEvt {
   uint8_t ch;
 };
 
+// Quadro de deauth/disassoc (detecção de ataque — IDS passivo).
+struct AttackEvt {
+  uint8_t src[6];
+  uint8_t dst[6];
+  uint8_t bssid[6];
+  uint16_t reason;
+  int8_t rssi;
+  uint8_t ch;
+  bool disassoc;
+};
+
 // Fila simples: o callback do SDK roda entre iterações do loop (não preempta), então basta um anel.
 static constexpr uint8_t kQueue = 16;
 static ProbeEvt queue[kQueue];
 static volatile uint8_t qHead, qTail;
 
-static volatile uint32_t cntMgmt, cntData, cntBeacon, cntProbe;
+static constexpr uint8_t kAtkQueue = 8;
+static AttackEvt atkQueue[kAtkQueue];
+static volatile uint8_t aHead, aTail;
+
+static volatile uint32_t cntMgmt, cntData, cntBeacon, cntProbe, cntDeauth;
 static uint32_t cntUnique;
 static uint8_t fixedCh, curCh;
 static uint32_t sniffEndAt, lastHopAt, lastStatsAt;
@@ -120,6 +135,24 @@ static void onPacket(uint8_t* buf, uint16_t len) {
     cntBeacon++;
     return;
   }
+  // 12 = deauth, 10 = disassoc: o ataque de deauth clássico. Só detectamos.
+  if ((subtype == 12 || subtype == 10) && flen >= 24) {
+    cntDeauth++;
+    uint8_t an = (aHead + 1) % kAtkQueue;
+    if (an != aTail) {
+      AttackEvt& a = atkQueue[aHead];
+      memset(&a, 0, sizeof(a));
+      memcpy(a.dst, f + 4, 6);
+      memcpy(a.src, f + 10, 6);
+      memcpy(a.bssid, f + 16, 6);
+      if (flen >= 26) a.reason = f[24] | (f[25] << 8);
+      a.rssi = sb->rx_ctrl.rssi;
+      a.ch = curCh;
+      a.disassoc = (subtype == 10);
+      aHead = an;
+    }
+    return;
+  }
   if (subtype != 4 || flen < 26) return;  // 4 = probe request
   cntProbe++;
 
@@ -151,6 +184,7 @@ static void fillCounters(JsonDocument& d) {
   d["beacons"] = cntBeacon;
   d["probes"] = cntProbe;
   d["unique"] = cntUnique;
+  d["deauth"] = cntDeauth;
 }
 
 static void finishSniff(bool stopped) {
@@ -198,10 +232,11 @@ void cmdSniff(int32_t id, JsonObjectConst args) {
   if (ch < 0 || ch > GL_SNIFF_MAX_CH) return proto::error(id, "bad_channel");
   secs = constrain(secs, 1, 600);
 
-  cntMgmt = cntData = cntBeacon = cntProbe = 0;
+  cntMgmt = cntData = cntBeacon = cntProbe = cntDeauth = 0;
   cntUnique = 0;
   seenCount = seenNext = 0;
   qHead = qTail = 0;
+  aHead = aTail = 0;
 
   WiFi.disconnect();
   wifi_set_opmode(STATION_MODE);
@@ -260,6 +295,24 @@ static void loopSniff() {
     d["rssi"] = e.rssi;
     d["ch"] = e.ch;
     proto::event("wifi_probe", d.as<JsonVariantConst>());
+  }
+
+  for (int i = 0; i < 4 && aTail != aHead; i++) {
+    AttackEvt a = atkQueue[aTail];
+    aTail = (aTail + 1) % kAtkQueue;
+    char src[18], dst[18], bssid[18];
+    macToStr(a.src, src);
+    macToStr(a.dst, dst);
+    macToStr(a.bssid, bssid);
+    JsonDocument d;
+    d["kind"] = a.disassoc ? "disassoc" : "deauth";
+    d["src"] = src;
+    d["dst"] = dst;
+    d["bssid"] = bssid;
+    d["reason"] = a.reason;
+    d["rssi"] = a.rssi;
+    d["ch"] = a.ch;
+    proto::event("wifi_attack", d.as<JsonVariantConst>());
   }
 
   uint32_t now = millis();

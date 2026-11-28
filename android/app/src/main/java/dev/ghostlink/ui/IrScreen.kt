@@ -43,7 +43,7 @@ fun IrScreen(vm: MainViewModel) {
             SectionCard(Modifier.padding(top = 12.dp)) {
                 Label("APRENDER")
                 Text(
-                    "Aponte o controle remoto para o receptor IR da ESP32 e aperte o botão.",
+                    "Aponte o controle remoto para o receptor IR do módulo e aperte o botão.",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -53,7 +53,7 @@ fun IrScreen(vm: MainViewModel) {
                         BusyIndicator()
                     }
                 }
-                if (!connected) Text("Conecte a ESP32 para aprender códigos.", style = MaterialTheme.typography.bodySmall)
+                if (!connected) Text("Conecte o módulo para aprender códigos.", style = MaterialTheme.typography.bodySmall)
                 Text(
                     if (vm.phoneIr.available) "Emissor IR do celular: disponível" else "Este celular não tem emissor IR",
                     style = MaterialTheme.typography.bodySmall,

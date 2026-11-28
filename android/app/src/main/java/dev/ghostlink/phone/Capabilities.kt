@@ -86,7 +86,7 @@ object Capabilities {
             detail = when {
                 !otg -> "não existe (sem módulos externos)"
                 attached > 0 -> "pronto — $attached dispositivo(s) USB conectado(s)"
-                else -> "pronto — ligue a ESP32 por um cabo OTG"
+                else -> "pronto — ligue a ESP32 ou o ESP8266 por um cabo OTG"
             },
             present = otg,
         )

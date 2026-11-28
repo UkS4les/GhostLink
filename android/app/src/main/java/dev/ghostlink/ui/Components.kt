@@ -117,7 +117,7 @@ fun RequireModule(status: ConnStatus, onConnect: () -> Unit, content: @Composabl
         Icon(Icons.Filled.Usb, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.size(12.dp))
         Text(
-            "Esta função usa a ESP32. Ligue o módulo no cabo OTG e conecte.",
+            "Esta função usa o módulo (ESP32 ou ESP8266). Ligue-o no cabo OTG e conecte.",
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.size(16.dp))

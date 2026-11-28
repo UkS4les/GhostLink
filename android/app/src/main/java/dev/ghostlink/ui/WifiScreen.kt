@@ -65,7 +65,7 @@ fun WifiScreen(vm: MainViewModel) {
     }
 }
 
-// ================= Redes (celular ou ESP32) =================
+// ================= Redes (celular ou módulo) =================
 
 @Composable
 private fun NetworksView(vm: MainViewModel) {
@@ -96,11 +96,11 @@ private fun NetworksView(vm: MainViewModel) {
     } else {
         val busy = vm.wifiBusy != null
         if (vm.status != ConnStatus.Connected) {
-            Text("A varredura pela ESP32 precisa do módulo conectado (aba Módulo).",
+            Text("A varredura pelo módulo precisa do módulo conectado (aba Módulo).",
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(onClick = vm::wifiScan, enabled = vm.status == ConnStatus.Connected && !busy) { Text("Escanear (ESP32)") }
+            Button(onClick = vm::wifiScan, enabled = vm.status == ConnStatus.Connected && !busy) { Text("Escanear (módulo)") }
             if (busy) {
                 OutlinedButton(onClick = { vm.stopAll() }) { Text("Parar") }
                 BusyIndicator()
@@ -159,7 +159,7 @@ private fun PhoneApList(aps: List<PhoneAp>) {
 @Composable
 private fun EspApList(aps: List<WifiAp>) {
     if (aps.isEmpty()) {
-        Text("Nenhuma rede ainda. Conecte a ESP32 e toque em Escanear.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Nenhuma rede ainda. Conecte o módulo e toque em Escanear.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     Label("${aps.size} redes")
@@ -187,7 +187,7 @@ private fun EspApList(aps: List<WifiAp>) {
     }
 }
 
-// ================= Sniffer (só ESP32) =================
+// ================= Sniffer (pelo módulo) =================
 
 @Composable
 private fun SnifferSection(vm: MainViewModel) {
@@ -204,7 +204,7 @@ private fun SnifferSection(vm: MainViewModel) {
         }
     }
     Text(
-        "Escuta passiva pela ESP32: mostra quais redes os aparelhos ao redor procuram. " +
+        "Escuta passiva pelo módulo: mostra quais redes os aparelhos ao redor procuram. " +
             "O rádio do celular não faz isso. Nada é transmitido; não guarde nem compartilhe esses dados.",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

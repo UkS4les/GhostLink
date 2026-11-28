@@ -1,0 +1,10 @@
+{
+  "chip": "esp32",
+  "version": "0.1.0",
+  "parts": [
+    { "name": "bootloader.bin", "offset": 4096 },
+    { "name": "partitions.bin", "offset": 32768 },
+    { "name": "boot_app0.bin",  "offset": 57344 },
+    { "name": "firmware.bin",   "offset": 65536 }
+  ]
+}

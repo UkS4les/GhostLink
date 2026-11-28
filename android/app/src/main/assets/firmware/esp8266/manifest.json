@@ -1,0 +1,7 @@
+{
+  "chip": "esp8266",
+  "version": "0.1.0",
+  "parts": [
+    { "name": "firmware.bin", "offset": 0 }
+  ]
+}

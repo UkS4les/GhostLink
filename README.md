@@ -154,3 +154,7 @@ Marque cada etapa conforme for testando. Se alguma falhar, anote a mensagem de e
 
 Faltam ainda o modelo exato das ESP32 (se forem S2 ou S3, dá para fazer BadUSB pelo celular) e a
 etiqueta e a foto dos pinos dos modems.
+
+## 7. Licença
+[MIT](LICENSE). Use só nos seus próprios dispositivos e redes, ou em engajamento autorizado
+(ver os limites na seção 5).
